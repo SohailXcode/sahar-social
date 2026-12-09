@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Posts Sahar Azan's queued Instagram posts when they are due (run by .github/workflows/post.yml).
+
+Queue: posts/YYYY-MM-DD/HHMM/ (India time) holding 1.jpg, 2.jpg ... (JPEG, 1080 x 1350) and caption.txt.
+One image is a photo post; several make a carousel (one post). Published folders are listed in posted.txt.
+Uses Instagram's own Content Publishing API (free): IG_TOKEN and IG_USER_ID come from the repo's secrets.
+Images are fetched by Instagram from this public repo's raw URLs.
+"""
+import datetime as dt
+import json
+import os
+import sys
+import time
+import urllib.parse
+import urllib.request
+
+API = 'https://graph.instagram.com/' + os.environ.get('IG_API_VERSION', 'v23.0')
+IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
+LATE = dt.timedelta(hours=3)  # a post more than this late is skipped, so a long outage never floods the feed
+RAW = f"https://raw.githubusercontent.com/{os.environ.get('GITHUB_REPOSITORY', '')}/main/"
+
+
+def call(method, path, **params):
+    params['access_token'] = os.environ['IG_TOKEN']
+    data = urllib.parse.urlencode(params).encode()
+    url = f'{API}/{path}'
+    req = urllib.request.Request(url, data=data) if method == 'POST' else urllib.request.Request(f'{url}?{data.decode()}')
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        sys.exit(f'Instagram said no ({e.code}) on {path}: {e.read().decode()[:500]}')
+
+
+def wait_ready(container):
+    for _ in range(30):
+        status = call('GET', container, fields='status_code').get('status_code')
+        if status == 'FINISHED':
+            return
+        if status == 'ERROR':
+            sys.exit(f'Instagram could not process {container}')
+        time.sleep(4)
+    sys.exit(f'{container} was not ready after 2 minutes')
+
+
+def publish(folder):
+    user = os.environ['IG_USER_ID']
+    images = sorted((f for f in os.listdir(folder) if f.endswith('.jpg')), key=lambda f: int(f.split('.')[0]))
+    caption = open(os.path.join(folder, 'caption.txt'), encoding='utf-8').read().strip()
+    urls = [RAW + folder + '/' + f for f in images]
+    if len(urls) == 1:
+        container = call('POST', f'{user}/media', image_url=urls[0], caption=caption)['id']
+    else:
+        children = [call('POST', f'{user}/media', image_url=u, is_carousel_item='true')['id'] for u in urls]
+        for c in children:
+            wait_ready(c)
+        container = call('POST', f'{user}/media', media_type='CAROUSEL', children=','.join(children), caption=caption)['id']
+    wait_ready(container)
+    return call('POST', f'{user}/media_publish', creation_id=container)['id']
+
+
+def main():
+    now = dt.datetime.now(IST)
+    posted = set(open('posted.txt').read().split()) if os.path.exists('posted.txt') else set()
+    due = []
+    for day in sorted(os.listdir('posts')):
+        for hhmm in sorted(os.listdir(os.path.join('posts', day))):
+            folder = f'posts/{day}/{hhmm}'
+            when = dt.datetime.strptime(f'{day} {hhmm}', '%Y-%m-%d %H%M').replace(tzinfo=IST)
+            if folder not in posted and when <= now:
+                due.append((when, folder))
+    for when, folder in due:
+        if now - when > LATE:
+            print(f'skipped (too late): {folder}')
+        else:
+            print(f'posted {folder}: {publish(folder)}')
+        with open('posted.txt', 'a') as f:
+            f.write(folder + '\n')
+        break  # one post per run; the next run takes the next one
+    if not due:
+        print('nothing due')
+
+
+if __name__ == '__main__':
+    main()
