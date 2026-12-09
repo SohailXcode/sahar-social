@@ -6,6 +6,7 @@ One image is a photo post; several make a carousel (one post). Published folders
 Uses Instagram's own Content Publishing API (free): IG_TOKEN and IG_USER_ID come from the repo's secrets.
 Images are fetched by Instagram from this public repo's raw URLs.
 """
+import glob
 import datetime as dt
 import json
 import os
@@ -63,20 +64,22 @@ def main():
     now = dt.datetime.now(IST)
     posted = set(open('posted.txt').read().split()) if os.path.exists('posted.txt') else set()
     due = []
-    for day in sorted(os.listdir('posts')):
-        for hhmm in sorted(os.listdir(os.path.join('posts', day))):
-            folder = f'posts/{day}/{hhmm}'
-            when = dt.datetime.strptime(f'{day} {hhmm}', '%Y-%m-%d %H%M').replace(tzinfo=IST)
-            if folder not in posted and when <= now:
-                due.append((when, folder))
+    for folder in sorted(glob.glob('posts/????-??-??/????/')):
+        folder = folder.rstrip('/')
+        when = dt.datetime.strptime(folder[6:], '%Y-%m-%d/%H%M').replace(tzinfo=IST)
+        if folder not in posted and when <= now:
+            due.append((when, folder))
+    done = []
     for when, folder in due:
         if now - when > LATE:
             print(f'skipped (too late): {folder}')
+            done.append(folder)
         else:
             print(f'posted {folder}: {publish(folder)}')
-        with open('posted.txt', 'a') as f:
-            f.write(folder + '\n')
-        break  # one post per run; the next run takes the next one
+            done.append(folder)
+            break  # one post per run; the next run takes the next one
+    with open('posted.txt', 'a') as f:
+        f.writelines(d + '\n' for d in done)
     if not due:
         print('nothing due')
 
