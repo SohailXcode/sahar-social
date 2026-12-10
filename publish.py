@@ -49,8 +49,12 @@ def wait_ready(container):
 def publish(folder):
     user = os.environ['IG_USER_ID']
     images = sorted((f for f in os.listdir(folder) if f.endswith('.jpg')), key=lambda f: int(f.split('.')[0]))
-    caption = open(os.path.join(folder, 'caption.txt'), encoding='utf-8').read().strip()
     urls = [RAW + folder + '/' + f for f in images]
+    if os.path.exists(os.path.join(folder, 'story')):  # a story: one 9:16 image, no caption
+        container = call('POST', f'{user}/media', image_url=urls[0], media_type='STORIES')['id']
+        wait_ready(container)
+        return call('POST', f'{user}/media_publish', creation_id=container)['id']
+    caption = open(os.path.join(folder, 'caption.txt'), encoding='utf-8').read().strip()
     if len(urls) == 1:
         container = call('POST', f'{user}/media', image_url=urls[0], caption=caption)['id']
     else:
