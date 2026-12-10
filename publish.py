@@ -15,7 +15,9 @@ import time
 import urllib.parse
 import urllib.request
 
-API = 'https://graph.instagram.com/' + os.environ.get('IG_API_VERSION', 'v23.0')
+# Instagram-login tokens (IGAA...) use graph.instagram.com; Facebook/system-user tokens (EAA...) use graph.facebook.com.
+HOST = 'graph.facebook.com' if os.environ.get('IG_TOKEN', '').startswith('EAA') else 'graph.instagram.com'
+API = f"https://{HOST}/" + os.environ.get('IG_API_VERSION', 'v23.0')
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 LATE = dt.timedelta(hours=3)  # a post more than this late is skipped, so a long outage never floods the feed
 RAW = f"https://raw.githubusercontent.com/{os.environ.get('GITHUB_REPOSITORY', '')}/main/"
