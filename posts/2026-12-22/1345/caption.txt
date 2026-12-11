@@ -1,8 +1,8 @@
 Learning to read the Quran? Follow the reciter word by word, as each word lights up.
 
 • Each word lights up as the reciter says it
-• Six reciters to choose from
-• Uthmani or IndoPak script
+• Five reciters, Dosari by default
+• Keeps playing with the screen off
 
 Send this to someone who is learning to read the Quran.
 

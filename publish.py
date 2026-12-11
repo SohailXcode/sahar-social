@@ -2,7 +2,8 @@
 """Posts Sahar Azan's queued Instagram posts when they are due (run by .github/workflows/post.yml).
 
 Queue: posts/YYYY-MM-DD/HHMM/ (India time) holding 1.jpg, 2.jpg ... (JPEG, 1080 x 1350) and caption.txt.
-One image is a photo post; several make a carousel (one post). Published folders are listed in posted.txt.
+One image is a photo post; several make a carousel (one post); a 1.mp4 instead is a Reel (9:16 video).
+An empty `story` file makes it a story (one 9:16 image or video, no caption). Published folders are listed in posted.txt.
 Uses Instagram's own Content Publishing API (free): IG_TOKEN and IG_USER_ID come from the repo's secrets.
 Images are fetched by Instagram from this public repo's raw URLs.
 """
@@ -35,26 +36,35 @@ def call(method, path, **params):
         sys.exit(f'Instagram said no ({e.code}) on {path}: {e.read().decode()[:500]}')
 
 
-def wait_ready(container):
-    for _ in range(30):
+def wait_ready(container, tries=30):
+    for _ in range(tries):
         status = call('GET', container, fields='status_code').get('status_code')
         if status == 'FINISHED':
             return
         if status == 'ERROR':
             sys.exit(f'Instagram could not process {container}')
         time.sleep(4)
-    sys.exit(f'{container} was not ready after 2 minutes')
+    sys.exit(f'{container} was not ready after {tries * 4} s')
 
 
 def publish(folder):
     user = os.environ['IG_USER_ID']
     images = sorted((f for f in os.listdir(folder) if f.endswith('.jpg')), key=lambda f: int(f.split('.')[0]))
     urls = [RAW + folder + '/' + f for f in images]
-    if os.path.exists(os.path.join(folder, 'story')):  # a story: one 9:16 image, no caption
-        container = call('POST', f'{user}/media', image_url=urls[0], media_type='STORIES')['id']
-        wait_ready(container)
+    # Videos go through jsDelivr (GitHub's mirror), pinned to this commit: raw.githubusercontent.com sends MP4 as
+    # application/octet-stream, which Instagram may refuse; jsDelivr sends video/mp4.
+    cdn = f"https://cdn.jsdelivr.net/gh/{os.environ.get('GITHUB_REPOSITORY', '')}@{os.environ.get('GITHUB_SHA', 'main')}/"
+    video = cdn + folder + '/1.mp4' if os.path.exists(os.path.join(folder, '1.mp4')) else None
+    if os.path.exists(os.path.join(folder, 'story')):  # a story: one 9:16 image or video, no caption
+        media = {'video_url': video} if video else {'image_url': urls[0]}
+        container = call('POST', f'{user}/media', media_type='STORIES', **media)['id']
+        wait_ready(container, 75 if video else 30)  # videos take Instagram longer to process
         return call('POST', f'{user}/media_publish', creation_id=container)['id']
     caption = open(os.path.join(folder, 'caption.txt'), encoding='utf-8').read().strip()
+    if video:
+        container = call('POST', f'{user}/media', media_type='REELS', video_url=video, caption=caption, share_to_feed='true', thumb_offset='3000')['id']  # cover frame at 3 s: the hook, fully in
+        wait_ready(container, 75)
+        return call('POST', f'{user}/media_publish', creation_id=container)['id']
     if len(urls) == 1:
         container = call('POST', f'{user}/media', image_url=urls[0], caption=caption)['id']
     else:
