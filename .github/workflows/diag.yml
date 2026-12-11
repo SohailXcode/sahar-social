@@ -1,9 +1,0 @@
-name: diag
-on: workflow_dispatch
-jobs:
-  d:
-    runs-on: ubuntu-latest
-    steps:
-      - env: {T: "${{ secrets.IG_TOKEN }}", U: "${{ secrets.IG_USER_ID }}"}
-        run: |
-          for q in "me?fields=id,name" "$U?fields=username,media_count" "me/permissions?x=1" "$U/content_publishing_limit?x=1"; do echo "== ${q%%\?*}"; curl -s "https://graph.facebook.com/v23.0/$q&access_token=$T" | sed 's/"access_token":"[^"]*"//'; echo; done
